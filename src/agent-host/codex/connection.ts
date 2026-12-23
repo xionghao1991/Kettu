@@ -2319,6 +2319,9 @@ export class CodexConnection implements AgentConnection {
     const children: string[] = []
     const codexHome = this.effectiveCodexHome()
     let firstUserText: string | null = null
+    // A load replays thousands of entries back to back; yield between slices so the host's
+    // event loop can still answer requests while the replay runs.
+    let sliceStarted = performance.now()
     for (const { item } of entries) {
       if (firstUserText === null && item.type === 'userMessage') {
         firstUserText = firstUserItemText(item.content)
@@ -2330,6 +2333,10 @@ export class CodexConnection implements AgentConnection {
       const hydrated = await this.hydrateGeneratedImage(record.id, codexHome, item)
       const target = this.targets.get(record.id)
       if (target) target.apply(record.mapper.replay(hydrated, target.context(), record.id))
+      if (performance.now() - sliceStarted >= 4) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        sliceStarted = performance.now()
+      }
     }
     return { children, thread, firstUserText }
   }
