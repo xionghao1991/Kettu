@@ -3333,6 +3333,32 @@ describe('a replay', () => {
     expect(user).toMatchObject({ kind: 'user', id: 'm:u1' })
     expect(agent).toMatchObject({ kind: 'agent', markdown: 'History preserved.', streaming: false })
   })
+
+  it('yields to the event loop while replaying a long thread', async () => {
+    const { server, connection } = await connect()
+    server.history.set(
+      'thread-long',
+      Array.from({ length: 1500 }, (_, i) => ({
+        turnId: 'turn-long',
+        item: { type: 'agentMessage', id: `a-${i}`, text: `Reply ${i}`, phase: 'final_answer' },
+      })),
+    )
+    const t = threadTarget()
+    t.state.replaying = true
+    let applies = 0
+    let tickedAt = -1
+    const apply = t.target.apply
+    t.target.apply = (output) => {
+      apply(output)
+      applies++
+      if (applies === 10) setImmediate(() => (tickedAt = applies))
+    }
+    connection.register('thread-long', t.target)
+    await connection.loadSession('thread-long', '/project')
+    expect(applies).toBeGreaterThanOrEqual(1500)
+    expect(tickedAt).toBeGreaterThanOrEqual(0)
+    expect(tickedAt).toBeLessThan(applies)
+  })
 })
 
 describe('hidden sessions', () => {

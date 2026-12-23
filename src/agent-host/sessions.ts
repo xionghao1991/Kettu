@@ -12822,7 +12822,10 @@ export class SessionManager {
       live.contextRevision++
       this.refreshContext(live, this.timings.contextDebounceMs)
     }
-    if (summaryRelevant) this.touch(live.id)
+    // A replay announces its summary once it finishes (reconnect and switchBranch both touch
+    // after finishReplay). Touching per replayed entry rebuilds and broadcasts the whole
+    // summary thousands of times and freezes the host on a large thread.
+    if (summaryRelevant && !live.replaying) this.touch(live.id)
   }
 
   /** The tool calls these patches finish, as the thread stands before they are applied. */
