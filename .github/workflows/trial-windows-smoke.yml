@@ -1,0 +1,55 @@
+name: Trial Windows smoke
+
+on:
+  push:
+    branches: [trial/9934-windows-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: node tools/install/cua-driver.mjs
+      - run: pnpm build:only
+      - run: node tools/install/device-helpers.mjs
+      - run: pnpm exec electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: GUI smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            app="$(ls -d dist/mac*/Kettu.app | head -n 1)/Contents/MacOS/Kettu"
+            run() { node tools/gui-smoke/run.mjs --app "$app" "$@"; }
+          elif [ "$RUNNER_OS" = Windows ]; then
+            app="$PWD/dist/win-unpacked/Kettu.exe"
+            run() { node tools/gui-smoke/run.mjs --app "$app" "$@"; }
+          else
+            app="$PWD/dist/linux-unpacked/kettu"
+            run() {
+              xvfb-run -a --server-args='-screen 0 1440x900x24' \
+                node tools/gui-smoke/run.mjs --app "$app" --no-sandbox "$@"
+            }
+          fi
+          status=0
+          run --locale en --sidebar classic --out "$RUNNER_TEMP/gui-smoke/en-classic" || status=1
+          run --locale zh-CN --sidebar activity --out "$RUNNER_TEMP/gui-smoke/zh-CN-activity" || status=1
+          exit "$status"
+      - name: Keep the GUI smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gui-smoke-windows
+          path: ${{ runner.temp }}/gui-smoke
+          if-no-files-found: ignore
